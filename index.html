@@ -176,7 +176,7 @@ function audio(){
   if(AC){if(AC.state!='running')AC.resume();return}
   try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
   try{AC=new (window.AudioContext||window.webkitAudioContext)();master=AC.createGain();master.gain.value=muted?0:.5;master.connect(AC.destination);
-    noiseBuf=AC.createBuffer(1,AC.sampleRate,AC.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}catch(e){AC=null}
+    noiseBuf=AC.createBuffer(1,AC.sampleRate,AC.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;loadClips()}catch(e){AC=null}
 }
 function tone(f0,f1,d,v=.3,type='sine',at=0){if(!AC)return;const t=AC.currentTime+at,o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(Math.max(20,f1),t+d);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(master);o.start(t);o.stop(t+d+.02)}
 function noise(d,v=.4,f=1200,q=.8,at=0){if(!AC)return;const t=AC.currentTime+at,s=AC.createBufferSource(),b=AC.createBiquadFilter(),g=AC.createGain();s.buffer=noiseBuf;b.type='bandpass';b.frequency.value=f;b.Q.value=q;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);s.connect(b).connect(g).connect(master);s.start(t,Math.random()*.4,d+.05)}
@@ -219,12 +219,20 @@ function music(){
 const VOW={a:[760,1180,2500],e:[540,1800,2550],i:[310,2250,3000],o:[500,900,2450],u:[340,820,2300]},
  VO={g:{f:215,d:.118,z:1.12,tr:13,tv:8,v:1},m:{f:128,d:.108,z:.98,tr:5,tv:2,v:1.05},a:{f:84,d:.125,z:.86,tr:24,tv:7,v:1.25},c:{f:318,d:.084,z:1.24,tr:6,tv:5,v:.8,up:1},n:{f:190,d:.09,z:1.05,tr:5,tv:3,v:.3},x:{f:62,d:.165,z:.78,tr:28,tv:5,v:1.3}};
 const talking={};
+/* Recorded lines: character, then the exact line on screen -> file in voice/. Anything missing falls back to babble. */
+const CLIPS={g:{'כי אתה רזה, מוטי. בוא הנה!':'g02','מוטי! למה אין מים חמים?':'g03','ומתי האסיפה הבאה?':'g04','חורג ממה?':'g05','אבי, אמרת שתבוא ביום שלישי':'g07','שלישי של 2019!':'g08','זה לא קיר, זה בעלי. הוא נח':'g09','ואתה צריך רופא':'g10','כמה עולה לתקן לי ברז?':'g11','בטח, רק תאכלי משהו קודם':'g13','צום?! עכשיו תראי מה זה כפכף':'g14','ככה מדברים לסבתא?':'g22','הגב שלי!':'g26'}};
+const clipBuf={};
+function loadClips(){for(const m of Object.values(CLIPS))for(const n of Object.values(m))fetch('voice/'+n+'.mp3').then(r=>r.ok?r.arrayBuffer():Promise.reject()).then(b=>new Promise((y,x)=>AC.decodeAudioData(b,y,x))).then(b=>clipBuf[n]=b).catch(()=>{})}
+const clipOf=(k,t)=>clipBuf[CLIPS[k]?.[t]];
 function syl(t){const o=[];for(const w of t.replace(/[^א-ת0-9 ]/g,'').split(' ')){if(!w)continue;for(let i=0;i<w.length;i+=2){const p=w.slice(i,i+2);o.push([/ו/.test(p)?(i%4?'u':'o'):/י/.test(p)?'i':/[אהעח]/.test(p)?'a':'aeaeo'[(p.charCodeAt(0)+i)%5],/[שסצזת]/.test(p[0])?5200:/[חכקר]/.test(p[0])?1700:/[פטבדג]/.test(p[0])?900:0])}o.push(0)}return o}
-function voiceLen(k,t){const c=VO[k];return syl(t).reduce((n,x)=>n+(x?c.d:c.d*.55),0)}
+function voiceLen(k,t){const b=clipOf(k,t);if(b)return b.duration;const c=VO[k];return syl(t).reduce((n,x)=>n+(x?c.d:c.d*.55),0)}
+function hush(k){const q=talking[k];if(!q)return;q.out.gain.cancelScheduledValues(0);q.out.gain.setTargetAtTime(0,AC.currentTime,.015);for(const n of[q.o,q.lf])try{n&&n.stop(AC.currentTime+.1)}catch(e){}delete talking[k]}
 function babble(k,t){
   const L=voiceLen(k,t);if(!AC||muted||AC.state!='running')return L;
+  hush(k);
+  const clip=clipOf(k,t);
+  if(clip){const o=AC.createBufferSource(),out=AC.createGain();o.buffer=clip;out.gain.value=1.3;o.connect(out).connect(master);o.start();talking[k]={o,out};return L}
   const C=VO[k],S=syl(t),t0=AC.currentTime+.03,o=AC.createOscillator(),g=AC.createGain(),out=AC.createGain(),lf=AC.createOscillator(),lg=AC.createGain();
-  if(talking[k]){const q=talking[k];q.out.gain.cancelScheduledValues(0);q.out.gain.setTargetAtTime(0,AC.currentTime,.015);try{q.o.stop(AC.currentTime+.1);q.lf.stop(AC.currentTime+.1)}catch(e){}}
   o.type='sawtooth';lf.frequency.value=C.tr;lg.gain.value=C.tv;lf.connect(lg).connect(o.frequency);g.gain.setValueAtTime(0,t0);out.gain.value=C.v*1.5;
   const F=[1,.75,.4].map((v,i)=>{const b=AC.createBiquadFilter(),h=AC.createGain();b.type='bandpass';b.Q.value=[5,8,9][i];h.gain.value=v;o.connect(b).connect(h).connect(g);return b});
   g.connect(out).connect(master);
@@ -317,10 +325,11 @@ function start(hero,foe,res){
 }
 function newRound(talk){
   G.F=G.F.map((f,i)=>Object.assign(mk(f.k,i),{wins:f.wins}));G.mode='intro';G.t=0;G.ko1=0;G.clock=60;G.shots=[];G.car=null;G.carT=rnd(14,22);G.slow=0;G.said=0;G.cam=0;G.parts=[];
-  if(talk){const[a,b]=G.F,t=TALK[a.k+b.k]||TALK[b.k+a.k],key=[a.k,b.k].sort().join(''),n=G.seen[key]=((G.seen[key]??(Math.random()*t.length|0))+1)%t.length;G.mode='talk';G.dlg=t[n];G.di=-2;G.dt=.35;a.x=-115;b.x=115;$('skip').hidden=false}
+  if(talk){const[a,b]=G.F,t=TALK[a.k+b.k]||TALK[b.k+a.k],key=[a.k,b.k].sort().join(''),n=G.seen[key]=((G.seen[key]??firstTalk(t)-1+t.length)+1)%t.length;G.mode='talk';G.dlg=t[n];G.di=-2;G.dt=.35;a.x=-115;b.x=115;$('skip').hidden=false}
   else announce();
 }
-function announce(){
+function firstTalk(t){const full=t.map((d,i)=>i).filter(i=>{let any=0;for(let j=0;j<t[i].length;j+=2)if(CLIPS[t[i][j]]){any=1;if(!CLIPS[t[i][j]][t[i][j+1]])return false}return any});return full.length?pick(full):Math.random()*t.length|0}
+function announce(){if(AC)for(const f of G.F)hush(f.k);
   $('skip').hidden=true;G.mode='intro';G.t=0;for(const f of G.F){f.sayT=0;f.talk=0}
   const cm=COMBO[G.hero],k=pick(Object.keys(cm)),nm={P:'אגרוף',K:'בעיטה',S:'מיוחד'};
   shout(G.round==3?'סיבוב מכריע':'סיבוב '+G.round,1,0,'קומבו: '+[...k].map(x=>nm[x]).join(' + '),['','סיבוב ראשון','סיבוב שני','סיבוב מכריע'][G.round]);sfx.gong();
@@ -910,7 +919,7 @@ function hud(){
   const f=G.F[0],fin=G.mode=='finish'&&G.winner==f&&!G.done,rg=f.rage>=100&&G.mode=='fight',l=fin?'חיסול!':rg?'עצבים!':f.C.sp,sp=$('bs').lastElementChild;if(sp.textContent!=l)sp.textContent=l;
   $('bs').classList.toggle('hot',fin||rg);$('bs').firstElementChild.style.transform=`scaleY(${fin||rg?0:f.cd/f.C.cd})`;
 }
-G.step=step;G.out=()=>[AC,master];G.babble=babble;let last=0,acc=0;
+G.step=step;G.out=()=>[AC,master];G.babble=babble;G.clips=()=>[CLIPS,clipBuf,TALK,CH];let last=0,acc=0;
 function loop(t){
   requestAnimationFrame(loop);const dt=Math.min(.1,(t-last)/1000||0);last=t;
   if(!G.paused){acc+=dt;let n=0;while(acc>=1/60&&n++<6){step(1/60);acc-=1/60}if(n>6)acc=0;music()}
